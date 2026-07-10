@@ -1,0 +1,266 @@
+{
+  "name": "Publication automatique articles WordPress",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Publier un article",
+        "formDescription": "Dépose ton article et ses infos pour le publier sur lhusser.fr",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Titre",
+              "fieldName": "titre",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Catégorie",
+              "fieldName": "categorie",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Extrait",
+              "fieldName": "extrait",
+              "fieldType": "textarea",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Statut",
+              "fieldName": "statut",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Brouillon"
+                  },
+                  {
+                    "option": "Publié"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Fichier HTML de l'article",
+              "fieldName": "fichier_html",
+              "fieldType": "file",
+              "acceptFileTypes": ".html",
+              "multipleFiles": false,
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Image à la une (optionnel)",
+              "fieldName": "image_une",
+              "fieldType": "file",
+              "acceptFileTypes": ".jpg,.jpeg,.png",
+              "multipleFiles": false,
+              "requiredField": false
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "be36b678-01cf-4b2e-b48f-00b36f97f1f3",
+      "name": "Formulaire de publication",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "ba1f9e61-84de-4ea5-b5b1-ddc6757293b4"
+    },
+    {
+      "parameters": {
+        "jsCode": "const binaryData = $input.item.binary || {};\nconst binaryKeys = Object.keys(binaryData);\n\n// Trouve le fichier HTML parmi les fichiers uploadés\nlet htmlKey = binaryKeys.find(k => {\n  const b = binaryData[k];\n  return (b.fileName && b.fileName.toLowerCase().endsWith('.html')) || b.mimeType === 'text/html';\n});\nif (!htmlKey && binaryKeys.length > 0) htmlKey = binaryKeys[0];\n\n// Trouve l'image parmi les fichiers uploadés\nconst imageKey = binaryKeys.find(k => {\n  const b = binaryData[k];\n  return b.mimeType && b.mimeType.startsWith('image/');\n});\n\nlet content = '';\nif (htmlKey) {\n  const buffer = Buffer.from(binaryData[htmlKey].data, 'base64');\n  content = buffer.toString('utf-8');\n}\n\nconst form = $input.item.json;\n\nconst statusMap = {\n  'Brouillon': 'draft',\n  'Publié': 'publish',\n  'brouillon': 'draft',\n  'publié': 'publish'\n};\nconst status = statusMap[form.statut] || 'draft';\n\nconst output = {\n  json: {\n    title: form.titre || '',\n    category: form.categorie || 'Non classé',\n    excerpt: form.extrait || '',\n    status,\n    content\n  }\n};\n\nif (imageKey) {\n  output.binary = { image: binaryData[imageKey] };\n}\n\nreturn output;"
+      },
+      "id": "36e072b2-ef18-4ad9-a92b-aba1b62f8cbf",
+      "name": "Extraire contenu",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://lhusser.fr/wp-json/wp/v2/media",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Disposition",
+              "value": "=attachment; filename=\"image.jpg\""
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "image",
+        "options": {}
+      },
+      "id": "5438e7c1-fce6-4089-8bab-dd49e7415f0d",
+      "name": "Uploader image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "let mediaId = null;\ntry {\n  const uploadResult = $('Uploader image').item.json;\n  if (uploadResult && uploadResult.id) mediaId = uploadResult.id;\n} catch (e) {\n  mediaId = null;\n}\n\nconst article = $('Extraire contenu').item.json;\n\nreturn {\n  json: {\n    ...article,\n    featured_media: mediaId\n  }\n};"
+      },
+      "id": "95ea27ea-f3ec-4ad4-8103-74680f17a9ba",
+      "name": "Fusionner image",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ \"https://lhusser.fr/wp-json/wp/v2/categories?search=\" + encodeURIComponent($json.category) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {}
+      },
+      "id": "98c66ef0-6687-4650-8107-ba44e74a4673",
+      "name": "Chercher catégorie WP",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "let raw = $input.item.json;\nlet results = Array.isArray(raw) ? raw : (raw && Object.keys(raw).length ? [raw] : []);\nlet categoryId = 1;\nif (results.length > 0 && results[0].id) categoryId = results[0].id;\n\nconst article = $('Fusionner image').item.json;\n\nreturn { json: { ...article, categoryId } };"
+      },
+      "id": "ee9f58a8-6047-4781-a8e4-3d8da3af26c5",
+      "name": "Fusionner catégorie",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://lhusser.fr/wp-json/wp/v2/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { title: $json.title, content: '<!-- wp:html -->' + $json.content + '<!-- /wp:html -->', excerpt: $json.excerpt, status: $json.status, categories: [$json.categoryId], featured_media: $json.featured_media || 0 } }}",
+        "options": {}
+      },
+      "id": "36d2fcf9-e52d-4936-a221-707f9ac50f38",
+      "name": "Publier l'article",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        300
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Formulaire de publication": {
+      "main": [
+        [
+          {
+            "node": "Extraire contenu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraire contenu": {
+      "main": [
+        [
+          {
+            "node": "Uploader image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Uploader image": {
+      "main": [
+        [
+          {
+            "node": "Fusionner image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusionner image": {
+      "main": [
+        [
+          {
+            "node": "Chercher catégorie WP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chercher catégorie WP": {
+      "main": [
+        [
+          {
+            "node": "Fusionner catégorie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fusionner catégorie": {
+      "main": [
+        [
+          {
+            "node": "Publier l'article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "6bc95dde-c664-4b8d-92b0-11c1e4af26e3",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9f7a180a4ee72f5d754d8571b310bfa7d251936488ea775a3b4b911b6030cb8a"
+  },
+  "id": "PASq9Q0ZCLdcqRkQ",
+  "tags": []
+}
